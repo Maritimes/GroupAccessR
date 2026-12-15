@@ -1,0 +1,25 @@
+Package: GroupAccessR
+Type: Package
+Title: An R package for Auto-Extracting Membership of Mailing Lists, 
+  Security Groups Memberships and Associated Access Permissions
+Version: 0.1.0
+Authors@R: person(
+    "Mike", "McMahon",
+    role = c("aut", "cre"),
+    email = "Mike.McMahon@dfo-mpo.gc.ca",
+    comment = NULL
+  )
+Description: GroupAccessR helps administrators understand and document who has 
+  access to organizational resources. Rather than maintaining separate 
+  spreadsheets of memberships and permissions, GroupAccessR retrieves 
+  information directly from the relevant systems.
+Depends: R (>= 4.1.0)
+Imports:
+    Microsoft365R,
+    dplyr,
+    httr,
+    jsonlite
+License: MIT + file LICENSE
+Encoding: UTF-8
+LazyData: true
+Config/roxygen2/version: 8.0.0

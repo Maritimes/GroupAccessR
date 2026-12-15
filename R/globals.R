@@ -1,0 +1,11 @@
+utils::globalVariables(c(
+  "ACCOUNTENABLED",
+  "DISPLAYNAME",
+  "EMAIL",
+  "LOCATION",
+  "MAILLIST",
+  "SECTION",
+  "accountEnabled",
+  "displayName",
+  "mail"
+))
