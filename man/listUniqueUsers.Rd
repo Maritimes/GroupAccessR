@@ -2,40 +2,68 @@
 % Please edit documentation in R/listUniqueUsers.R
 \name{listUniqueUsers}
 \alias{listUniqueUsers}
-\title{Retrieve Unique Group Users}
+\title{List Unique Users Across Configured Groups}
 \usage{
-listUniqueUsers(config_path = "config.R")
+listUniqueUsers(owner = NULL, config_path = "config.R")
 }
 \arguments{
+\item{owner}{Optional character string. Full or partial name of a
+security-group owner defined in \code{config$group_owners}.
+Matching is case-insensitive. Defaults to \code{NULL}, which retrieves
+users from all configured resources.}
+
 \item{config_path}{Character string. Path to the configuration file.
 Defaults to \code{"config.R"}.}
 }
 \value{
-A data frame with columns:
+A data frame with one row per unique user and columns:
   \describe{
     \item{member_name}{User's display name.}
     \item{member_email}{User's email address, if available.}
-    \item{security_group_count}{Number of security groups containing the user.}
-    \item{mailing_list_count}{Number of mailing lists containing the user.}
+    \item{security_group_count}{Number of matching security groups.}
+    \item{mailing_list_count}{Number of mailing lists containing the user.
+      NA when filtering by owner.}
+    \item{sharepoint_site_count}{Number of SharePoint sites containing
+      the user. NA when filtering by owner.}
   }
 }
 \description{
-Retrieves unique users across all configured Active Directory security
-groups and Microsoft 365 distribution lists.
+Retrieves unique users across configured Active Directory security groups,
+Microsoft 365 distribution lists and SharePoint sites.
 
-Users appearing in multiple groups or mailing lists are returned once.
-Email addresses are used to identify duplicate users across sources.
+Users appearing in multiple resources are returned once, primarily using
+email addresses for deduplication.
+
+An optional owner filter restricts results to security groups associated
+with a specified owner in the configuration file.
+
 Nested security-group memberships are not expanded.
+}
+\details{
+When \code{owner} is supplied, only security groups associated with
+the matching owner are queried.
+
+Mailing lists and SharePoint sites are excluded from owner-filtered
+searches because ownership information for these resources is not
+currently maintained in the configuration.
+
+Ownership is based on documented configuration records and does not
+independently verify administrative permissions.
 }
 \examples{
 \dontrun{
-users <- getGroupUsers()
+users <- listUniqueUsers()
+
+owned_users <- listUniqueUsers(owner = "McMahon")
+
 head(users)
 }
 }
 \seealso{
 \code{\link{getSecurityGroupMembers}},
-  \code{\link{getMailingListMembers}}
+  \code{\link{getSecurityGroupOwners}},
+  \code{\link{getMailingListMembers}},
+  \code{\link{getSharepointSiteMembers}}
 }
 \author{
 Mike McMahon, \email{Mike.McMahon@dfo-mpo.gc.ca}

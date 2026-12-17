@@ -1,44 +1,96 @@
-#' @title Retrieve Unique Group Users
+#' @title List Unique Users Across Configured Groups
 #' @description
-#' Retrieves unique users across all configured Active Directory security
-#' groups and Microsoft 365 distribution lists.
+#' Retrieves unique users across configured Active Directory security groups,
+#' Microsoft 365 distribution lists and SharePoint sites.
 #'
-#' Users appearing in multiple groups or mailing lists are returned once.
-#' Email addresses are used to identify duplicate users across sources.
+#' Users appearing in multiple resources are returned once, primarily using
+#' email addresses for deduplication.
+#'
+#' An optional owner filter restricts results to security groups associated
+#' with a specified owner in the configuration file.
+#'
 #' Nested security-group memberships are not expanded.
 #'
+#' @param owner Optional character string. Full or partial name of a
+#'   security-group owner defined in \code{config$group_owners}.
+#'   Matching is case-insensitive. Defaults to \code{NULL}, which retrieves
+#'   users from all configured resources.
 #' @param config_path Character string. Path to the configuration file.
 #'   Defaults to \code{"config.R"}.
 #'
-#' @return A data frame with columns:
+#' @return A data frame with one row per unique user and columns:
 #'   \describe{
 #'     \item{member_name}{User's display name.}
 #'     \item{member_email}{User's email address, if available.}
-#'     \item{security_group_count}{Number of security groups containing the user.}
-#'     \item{mailing_list_count}{Number of mailing lists containing the user.}
+#'     \item{security_group_count}{Number of matching security groups.}
+#'     \item{mailing_list_count}{Number of mailing lists containing the user.
+#'       NA when filtering by owner.}
+#'     \item{sharepoint_site_count}{Number of SharePoint sites containing
+#'       the user. NA when filtering by owner.}
 #'   }
+#'
+#' @details
+#' When \code{owner} is supplied, only security groups associated with
+#' the matching owner are queried.
+#'
+#' Mailing lists and SharePoint sites are excluded from owner-filtered
+#' searches because ownership information for these resources is not
+#' currently maintained in the configuration.
+#'
+#' Ownership is based on documented configuration records and does not
+#' independently verify administrative permissions.
 #'
 #' @author Mike McMahon, \email{Mike.McMahon@@dfo-mpo.gc.ca}
 #' @seealso
 #'   \code{\link{getSecurityGroupMembers}},
-#'   \code{\link{getMailingListMembers}}
+#'   \code{\link{getSecurityGroupOwners}},
+#'   \code{\link{getMailingListMembers}},
+#'   \code{\link{getSharepointSiteMembers}}
 #' @export
 #'
 #' @examples
 #' \dontrun{
-#' users <- getGroupUsers()
+#' users <- listUniqueUsers()
+#'
+#' owned_users <- listUniqueUsers(owner = "McMahon")
+#'
 #' head(users)
 #' }
 
-listUniqueUsers <- function(config_path = "config.R") {
+listUniqueUsers <- function(owner = NULL, config_path = "config.R") {
+
+  env <- new.env(parent = baseenv())
+  sys.source(config_path, envir = env)
+  config <- env$config
+
+  if (!is.null(owner)) {
+
+    if (!is.character(owner) || length(owner) != 1L ||
+        is.na(owner) || !nzchar(trimws(owner))) {
+      stop("owner must be NULL or a non-empty character string")
+    }
+
+    owners <- getSecurityGroupOwners(config_path)
+
+    matches <- grepl(
+      tolower(trimws(owner)),
+      tolower(owners$owner),
+      fixed = TRUE
+    )
+
+    groups <- unique(owners$group_name[!is.na(matches) & matches])
+
+    if (!length(groups)) {
+      stop("No security groups found for owner: ", owner)
+    }
+
+  } else {
+
+    groups <- "ALL"
+  }
 
   security <- getSecurityGroupMembers(
-    group = "ALL",
-    config_path = config_path
-  )
-
-  mailing <- getMailingListMembers(
-    group = "ALL",
+    group = groups,
     config_path = config_path
   )
 
@@ -49,41 +101,71 @@ listUniqueUsers <- function(config_path = "config.R") {
     drop = FALSE
   ]
 
-  security <- data.frame(
+  members <- data.frame(
     member_name = security$member_name,
     member_email = security$member_email,
     resource = security$group_name,
-    source = "Security Group"
+    source = rep("Security Group", nrow(security))
   )
 
-  mailing <- data.frame(
-    member_name = mailing$DISPLAYNAME,
-    member_email = mailing$EMAIL,
-    resource = mailing$SECTION,
-    source = "Mailing List"
-  )
+  if (is.null(owner)) {
 
-  members <- rbind(security, mailing)
+    mailing <- getMailingListMembers(
+      group = "ALL",
+      config_path = config_path
+    )
+
+    members <- rbind(
+      members,
+      data.frame(
+        member_name = mailing$DISPLAYNAME,
+        member_email = mailing$EMAIL,
+        resource = mailing$SECTION,
+        source = rep("Mailing List", nrow(mailing))
+      )
+    )
+
+    for (site in names(config$sharepoint_sites)) {
+
+      sharepoint <- getSharepointSiteMembers(
+        site = site,
+        config_path = config_path
+      )
+
+      members <- rbind(
+        members,
+        data.frame(
+          member_name = sharepoint$DISPLAYNAME,
+          member_email = sharepoint$EMAIL,
+          resource = rep(site, nrow(sharepoint)),
+          source = rep("SharePoint", nrow(sharepoint))
+        )
+      )
+    }
+  }
 
   empty <- data.frame(
     member_name = character(),
     member_email = character(),
     security_group_count = integer(),
-    mailing_list_count = integer()
+    mailing_list_count = integer(),
+    sharepoint_site_count = integer()
   )
 
-  if (nrow(members) == 0L) {
+  if (!nrow(members)) {
     return(empty)
   }
 
   members$member_email <- tolower(trimws(members$member_email))
 
-  #assign("groupUsers_debug", members, envir = .GlobalEnv)
+  has_email <- !is.na(members$member_email) &
+    nzchar(members$member_email)
 
-  members$key <- ifelse(
-    !is.na(members$member_email) & nzchar(members$member_email),
-    members$member_email,
-    paste0("name:", tolower(trimws(members$member_name)))
+  members$key <- members$member_email
+
+  members$key[!has_email] <- paste0(
+    "name:",
+    tolower(trimws(members$member_name[!has_email]))
   )
 
   keys <- unique(members$key)
@@ -100,9 +182,16 @@ listUniqueUsers <- function(config_path = "config.R") {
         security_group_count = length(unique(
           x$resource[x$source == "Security Group"]
         )),
-        mailing_list_count = length(unique(
-          x$resource[x$source == "Mailing List"]
-        ))
+        mailing_list_count = if (is.null(owner)) {
+          length(unique(x$resource[x$source == "Mailing List"]))
+        } else {
+          NA_integer_
+        },
+        sharepoint_site_count = if (is.null(owner)) {
+          length(unique(x$resource[x$source == "SharePoint"]))
+        } else {
+          NA_integer_
+        }
       )
     })
   )
